@@ -1,5 +1,6 @@
 (ns archiver.core
   (:require [hato.client :as http]
+            [cheshire.core :as json]
             [clojure.string :as str])
   (:import [java.io File])
   (:gen-class))
@@ -31,19 +32,24 @@
 ;;; API
 
 (defn fetch-tweet
-  "Fetch a single tweet by ID via X API v2. Returns the parsed response body.
-   Exits with an error message on HTTP errors."
+  "Fetch a single tweet by ID via X API v2. Returns the parsed response body
+   as a map with keyword keys. Exits with an error message on HTTP errors."
   [id bearer-token]
   (let [resp (http/get (str api-base "/" id)
-                       {:as           :json
-                        :coerce       :always
-                        :query-params {:tweet.fields tweet-fields
-                                       :expansions   expansions
-                                       :user.fields  user-fields}
+                       {:as           :string
+                        :query-params {"tweet.fields" tweet-fields
+                                       "expansions"   expansions
+                                       "user.fields"  user-fields}
                         :headers      {"Authorization" (str "Bearer " bearer-token)}
-                        :throw-exceptions? false})]
+                        :throw-exceptions? false})
+        body (json/parse-string (:body resp) true)]
     (case (int (:status resp))
-      200 (:body resp)
+      200 (if (:data body)
+            body
+            (do (binding [*out* *err*]
+                  (println (str "Tweet not found or inaccessible: " id))
+                  (println (str "  " (get-in body [:errors 0 :detail]))))
+                (System/exit 1)))
       404 (do (binding [*out* *err*]
                 (println (str "Tweet not found: " id)))
               (System/exit 1))
@@ -61,7 +67,7 @@
 (defn find-replied-to-id
   "Return the ID of the tweet this tweet replies to, or nil if it is a root."
   [tweet]
-  (->> (get-in tweet [:data :referenced_tweets])
+  (->> (:referenced_tweets tweet)
        (filter #(= (:type %) "replied_to"))
        first
        :id))
@@ -89,12 +95,28 @@
         (reverse (conj result entry))))))
 
 ;;; ---------------------------------------------------------------------------
+;;; Date helpers
+
+(defn snowflake-date
+  "Derive a YYYY-MM-DD date string from a Twitter snowflake tweet ID.
+   Fallback for when the API does not return created_at."
+  [id-str]
+  (let [ts-ms (+ (bit-shift-right (Long/parseLong id-str) 22) 1288834974657)]
+    (subs (.toString (java.time.Instant/ofEpochMilli ts-ms)) 0 10)))
+
+(defn tweet-date
+  "Return the tweet date as YYYY-MM-DD, using created_at or snowflake fallback."
+  [tweet]
+  (or (some-> (:created_at tweet) (subs 0 10))
+      (snowflake-date (:id tweet))))
+
+;;; ---------------------------------------------------------------------------
 ;;; Markdown rendering
 
 (defn render-tweet
   "Render a single tweet entry as a markdown block."
   [{:keys [tweet author]}]
-  (str "**@" (:username author) "** · " (:created_at tweet) "\n\n"
+  (str "**@" (:username author) "** · " (or (:created_at tweet) (tweet-date tweet)) "\n\n"
        (:text tweet) "\n\n---"))
 
 (defn render-markdown
@@ -116,7 +138,7 @@
   (let [root-tweet  (:tweet root-entry)
         root-author (get-in root-entry [:author :username])
         root-id     (:id root-tweet)
-        date        (subs (:created_at root-tweet) 0 10)  ; "YYYY-MM-DD"
+        date        (tweet-date root-tweet)
         filename    (str date "_@" root-author "_" root-id ".md")
         repo-root   (-> (File. (System/getProperty "user.dir"))
                         .getParentFile
