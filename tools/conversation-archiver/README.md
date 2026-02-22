@@ -1,8 +1,9 @@
 # conversation-archiver
 
-A Clojure CLI tool that fetches an X (Twitter) thread and writes it to a clean markdown file.
+A Clojure CLI tool that fetches X (Twitter) threads and articles and writes them to clean markdown files.
 
-You provide the URL of the **last tweet** in a thread; the tool walks backward up the reply chain to the root and produces a chronologically-ordered markdown file in `conversations/`.
+- **Threads** — provide the URL of the **last tweet** in a thread; the tool walks backward up the reply chain to the root and produces a chronologically-ordered markdown file in `conversations/`.
+- **Articles** — provide the URL of an X article (`https://x.com/{user}/article/{id}`); the tool fetches the full long-form content and produces a markdown file in `articles/`.
 
 ## Prerequisites
 
@@ -28,6 +29,8 @@ Add this to your shell profile (e.g. `~/.zshrc`) to avoid re-entering it each se
 
 ## Usage
 
+### Archive a thread
+
 Run from the `tools/conversation-archiver/` directory:
 
 ```bash
@@ -41,7 +44,22 @@ where `<url>` is the URL of the **last tweet** in the thread. Example:
 clojure -M -m archiver.core https://x.com/grok/status/202529025652680336
 ```
 
+### Archive an article
+
+```bash
+cd tools/conversation-archiver
+clojure -M -m archiver.article <url>
+```
+
+where `<url>` is the URL of the X article. Example:
+
+```bash
+clojure -M -m archiver.article https://x.com/kuryloski_rin/article/2024982677988749806
+```
+
 ## Output
+
+### Threads
 
 The tool writes a markdown file to the repo's `conversations/` directory:
 
@@ -53,7 +71,21 @@ conversations/YYYY-MM-DD_@handle_<root-tweet-id>.md
 - **Handle** — the author of the root tweet
 - **Root tweet ID** — the ID of the first tweet in the thread
 
+### Articles
+
+The tool writes a markdown file to the repo's `articles/` directory:
+
+```
+articles/YYYY-MM-DD_@handle_<article-id>.md
+```
+
+- **Date** — the publication date of the article
+- **Handle** — the author's handle
+- **Article ID** — the article ID from the URL
+
 ## Markdown Format
+
+### Thread format
 
 ```markdown
 # Thread by @handle
@@ -73,6 +105,20 @@ First tweet text.
 Reply text.
 
 ---
+```
+
+### Article format
+
+```markdown
+# Article title here
+
+**@handle** · 2026-02-20T10:00:00.000Z
+
+_Archived from https://x.com/handle/article/ID_
+
+---
+
+Full article body text here, potentially spanning multiple paragraphs.
 ```
 
 ## Error Handling
